@@ -1,0 +1,6 @@
+{
+  "name": "VoiceKirana",
+  "description": "Voice-first digital khata and business management application for Indian shopkeepers powered by Gnani Prisma v3.0.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
