@@ -20,6 +20,9 @@ import ErrorBanner from '../components/ErrorBanner';
 import SummaryCard from '../components/SummaryCard';
 import TransactionReviewForm from '../components/TransactionReviewForm';
 import VoiceRecorder from '../components/VoiceRecorder';
+import { Button } from '../components/ui/Button';
+import { Badge } from '../components/ui/Badge';
+import { Card } from '../components/ui/Card';
 import { getLanguageMeta } from '../i18n/languages';
 import { api } from '../services/api';
 import {
@@ -132,8 +135,8 @@ export function DashboardPage({
     timeKey === 'morning'
       ? t.dashboard.greetingMorning
       : timeKey === 'afternoon'
-      ? t.dashboard.greetingAfternoon
-      : t.dashboard.greetingEvening;
+        ? t.dashboard.greetingAfternoon
+        : t.dashboard.greetingEvening;
 
   const salesDelta = useMemo(
     () => computeRealMonthDelta(data.monthly_overview, 'sales'),
@@ -217,67 +220,71 @@ export function DashboardPage({
     { id: 'all', label: t.dashboard.rangeAll },
   ];
 
+  const netBalanceTone = data.net_balance >= 0 ? 'emerald' : 'coral';
+
   return (
-    <div className="space-y-6">
-      {/* Hero Greeting & Primary Actions */}
-      <section className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold text-[#087F5B]">
+    <div className="space-y-8">
+      {/* Welcome Header */}
+      <section className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between lg:items-center">
+        <div className="flex flex-col gap-2">
+          <p className="text-xs font-semibold tracking-wider text-brand-500 uppercase">
             {formatFullCurrentDate(langMeta.locale)}
           </p>
-          <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-[#172033] sm:text-[28px]">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-ink-primary sm:text-[28px]">
             {greetingText}
           </h1>
-          <p className="mt-1 text-sm text-[#64748B]">{t.dashboard.subtitle}</p>
+          <p className="text-sm text-ink-muted">{t.dashboard.subtitle}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
+        <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+          <Button
+            variant="primary"
+            size="medium"
             onClick={scrollToRecorder}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#087F5B] to-[#064E3B] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:opacity-95 whitespace-nowrap"
+            startIcon={<Mic className="h-4 w-4" aria-hidden="true" />}
           >
-            <Mic className="h-4 w-4" aria-hidden="true" />
-            <span>{t.header.recordQuickAction}</span>
-          </button>
-          <button
-            type="button"
+            {t.header.recordQuickAction}
+          </Button>
+          <Button
+            variant="outline"
+            size="medium"
             onClick={onOpenManual}
-            className="inline-flex items-center gap-2 rounded-xl border border-[#E5ECE8] bg-white px-4 py-2.5 text-sm font-semibold text-[#172033] shadow-2xs transition-colors hover:bg-[#F7F9F7] whitespace-nowrap"
+            startIcon={<Plus className="h-4 w-4 text-brand-primary" aria-hidden="true" />}
           >
-            <Plus className="h-4 w-4 text-[#087F5B]" aria-hidden="true" />
-            <span>{t.transactions.addManual}</span>
-          </button>
+            {t.transactions.addManual}
+          </Button>
         </div>
       </section>
 
+      {/* Status Banner */}
       {banner ? (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3 text-sm font-semibold text-[#064E3B]"
+          className="flex items-center justify-between gap-3 rounded-xl border border-brand-100 bg-brand-50 px-4 py-3 text-sm font-semibold text-brand-dark"
         >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#059669]" aria-hidden="true" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" />
             <span>{banner}</span>
           </div>
           <button
             type="button"
             onClick={() => setBanner('')}
-            className="text-xs font-bold text-[#087F5B] hover:underline"
+            className="text-xs font-bold text-brand-primary hover:underline"
           >
             OK
           </button>
         </div>
       ) : null}
 
+      {/* Error Banner */}
       <ErrorBanner
         message={error}
         onRetry={loadDashboard}
         retryLabel={t.errors.retry}
       />
 
-      {/* 4 Sophisticated Financial Summary Cards */}
-      <section aria-label="Financial Summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Financial KPI Cards */}
+      <section aria-label="Financial Summary" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <SummaryCard
           title={t.dashboard.totalSales}
           value={formatINR(data.total_sales)}
@@ -289,7 +296,6 @@ export function DashboardPage({
           sparklinePoints={salesSpark}
           loading={loading && !summary}
         />
-
         <SummaryCard
           title={t.dashboard.totalExpenses}
           value={formatINR(data.total_expenses)}
@@ -301,19 +307,17 @@ export function DashboardPage({
           sparklinePoints={expenseSpark}
           loading={loading && !summary}
         />
-
         <SummaryCard
           title={t.dashboard.netBalance}
           value={formatINR(data.net_balance)}
           icon={Wallet}
-          tone={data.net_balance >= 0 ? 'navy' : 'coral'}
+          tone={netBalanceTone}
           subtitle={
             data.net_balance >= 0 ? t.dashboard.salesLabel : t.dashboard.expensesLabel
           }
           sparklinePoints={netSpark}
           loading={loading && !summary}
         />
-
         <SummaryCard
           title={t.dashboard.totalEntries}
           value={String(data.transaction_count)}
@@ -324,144 +328,213 @@ export function DashboardPage({
         />
       </section>
 
-      {/* Signature Voice Recorder + Editable Review Screen */}
-      <div ref={recorderAnchorRef} className="space-y-6">
-        <VoiceRecorder
-          language={language}
-          t={t}
-          onExtracted={handleExtracted}
-          onFallbackManual={onOpenManual}
-        />
+      {/* Voice Assistant Section */}
+      <Card className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-border-primary pb-4">
+          <div>
+            <h2 className="font-display text-lg font-bold text-ink-primary">
+              {t.voice.title}
+            </h2>
+            <p className="mt-1 text-sm text-ink-muted">
+              {t.voice.subtitle}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="small"
+              onClick={scrollToRecorder}
+              startIcon={<Mic className="h-3 w-3" aria-hidden="true" />}
+            >
+              {t.header.recordQuickAction}
+            </Button>
+          </div>
+        </div>
 
-        {extractedEntry ? (
-          <TransactionReviewForm
-            extracted={extractedEntry}
+        <div ref={recorderAnchorRef} className="space-y-4">
+          <VoiceRecorder
+            language={language}
             t={t}
-            onSaved={handleReviewSaved}
-            onCancel={() => setExtractedEntry(null)}
+            onExtracted={handleExtracted}
+            onFallbackManual={onOpenManual}
           />
-        ) : null}
-      </div>
 
-      {/* Business Performance Chart + Quick Actions */}
-      <div className="grid gap-6 xl:grid-cols-3">
-        <div className="xl:col-span-2">
-          <ChartCard
-            title={t.dashboard.businessPerformance}
-            subtitle={t.dashboard.businessPerformanceSub}
-            type="line"
-            data={performanceChartData}
-            options={performanceOptions}
-            hasData={dailySeries.length > 0}
-            emptyMessage={t.dashboard.noTransactionsHint}
-            errorLabel={t.analytics.chartError}
-            headerAction={
-              <div className="inline-flex items-center gap-1 rounded-xl border border-[#E5ECE8] bg-[#F7F9F7] p-1">
+          {extractedEntry ? (
+            <TransactionReviewForm
+              extracted={extractedEntry}
+              t={t}
+              onSaved={handleReviewSaved}
+              onCancel={() => setExtractedEntry(null)}
+            />
+          ) : null}
+        </div>
+      </Card>
+
+      {/* Business Performance + Quick Actions */}
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <Card>
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border-primary pb-4 mb-6">
+              <div>
+                <h3 className="font-display text-base font-bold text-ink-primary">
+                  {t.dashboard.businessPerformance}
+                </h3>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  {t.dashboard.businessPerformanceSub}
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1 rounded-lg border border-border-primary bg-canvas p-1">
                 {rangeButtons.map((btn) => (
                   <button
                     key={btn.id}
                     type="button"
                     onClick={() => setPerfRange(btn.id)}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
                       perfRange === btn.id
-                        ? 'bg-white text-[#087F5B] shadow-2xs'
-                        : 'text-[#64748B] hover:text-[#172033]'
+                        ? 'bg-surface text-brand-primary shadow-sm'
+                        : 'text-ink-muted hover:text-ink-primary'
                     }`}
                   >
                     {btn.label}
                   </button>
                 ))}
               </div>
-            }
-          />
+            </div>
+            <ChartCard
+              title={t.dashboard.businessPerformance}
+              subtitle={t.dashboard.businessPerformanceSub}
+              type="line"
+              data={performanceChartData}
+              options={performanceOptions}
+              hasData={dailySeries.length > 0}
+              emptyMessage={t.dashboard.noTransactionsHint}
+              errorLabel={t.analytics.chartError}
+              headerAction={null}
+            />
+          </Card>
         </div>
 
         {/* Quick Actions Panel */}
-        <section className="vk-card flex flex-col justify-between rounded-2xl p-6">
+        <Card className="flex flex-col h-full justify-between p-6">
           <div>
-            <h2 className="font-display text-base font-bold text-[#172033]">
+            <h3 className="font-display text-base font-bold text-ink-primary">
               {t.dashboard.quickActions}
-            </h2>
-            <div className="mt-4 space-y-3">
-              <button
-                type="button"
+            </h3>
+            <div className="mt-5 space-y-3">
+              <Button
+                variant="outline"
                 onClick={scrollToRecorder}
-                className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#D1FAE5] bg-[#F2FBF6] p-3.5 text-left transition-colors hover:bg-[#E4F7ED]"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#087F5B] text-white">
+                className="w-full items-center gap-3"
+                startIcon={
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-dark">
                     <Mic className="h-4 w-4" aria-hidden="true" />
                   </div>
-                  <div>
-                    <p className="text-sm font-bold text-[#172033]">
+                }
+              >
+                <div className="flex w-full items-center justify-between">
+                  <div className="text-left">
+                    <p className="text-sm font-bold text-ink-primary">
                       {t.dashboard.recordVoiceAction}
                     </p>
-                    <p className="text-xs text-[#64748B]">{t.dashboard.recordVoiceSub}</p>
+                    <p className="text-xs text-ink-muted">
+                      {t.dashboard.recordVoiceSub}
+                    </p>
                   </div>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-brand-primary" aria-hidden="true" />
                 </div>
-                <ArrowRight className="h-4 w-4 shrink-0 text-[#087F5B]" aria-hidden="true" />
-              </button>
+              </Button>
 
-              <button
-                type="button"
+              <Button
+                variant="outline"
                 onClick={onOpenManual}
-                className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#E5ECE8] bg-white p-3.5 text-left transition-colors hover:bg-[#F7F9F7]"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F1F5F9] text-[#172033]">
+                className="w-full items-center gap-3"
+                startIcon={
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ink-tertiary/10 text-ink-primary">
                     <Plus className="h-4 w-4" aria-hidden="true" />
                   </div>
-                  <div>
-                    <p className="text-sm font-bold text-[#172033]">
+                }
+              >
+                <div className="flex w-full items-center justify-between">
+                  <div className="text-left">
+                    <p className="text-sm font-bold text-ink-primary">
                       {t.dashboard.addManualAction}
                     </p>
-                    <p className="text-xs text-[#64748B]">{t.dashboard.addManualSub}</p>
+                    <p className="text-xs text-ink-muted">
+                      {t.dashboard.addManualSub}
+                    </p>
                   </div>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
                 </div>
-                <ArrowRight className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
-              </button>
+              </Button>
 
-              <button
-                type="button"
+              <Button
+                variant="outline"
                 onClick={() => onNavigate('transactions')}
-                className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#E5ECE8] bg-white p-3.5 text-left transition-colors hover:bg-[#F7F9F7]"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F1F5F9] text-[#172033]">
+                className="w-full items-center gap-3"
+                startIcon={
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ink-tertiary/10 text-ink-primary">
                     <ListOrdered className="h-4 w-4" aria-hidden="true" />
                   </div>
-                  <div>
-                    <p className="text-sm font-bold text-[#172033]">
+                }
+              >
+                <div className="flex w-full items-center justify-between">
+                  <div className="text-left">
+                    <p className="text-sm font-bold text-ink-primary">
                       {t.dashboard.viewTransactionsAction}
                     </p>
-                    <p className="text-xs text-[#64748B]">{t.dashboard.viewTransactionsSub}</p>
+                    <p className="text-xs text-ink-muted">
+                      {t.dashboard.viewTransactionsSub}
+                    </p>
                   </div>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
                 </div>
-                <ArrowRight className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
-              </button>
+              </Button>
+
+              <Button
+                variant="outline"
+                onClick={() => onNavigate('budget')}
+                className="w-full items-center gap-3"
+                startIcon={
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ink-tertiary/10 text-ink-primary">
+                    <Wallet className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                }
+              >
+                <div className="flex w-full items-center justify-between">
+                  <div className="text-left">
+                    <p className="text-sm font-bold text-ink-primary">
+                      {t.dashboard.manageBudgets}
+                    </p>
+                    <p className="text-xs text-ink-muted">
+                      {t.dashboard.budgetOverview}
+                    </p>
+                  </div>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+                </div>
+              </Button>
             </div>
           </div>
-        </section>
+        </Card>
       </div>
 
       {/* Recent Transactions & Budget Overview */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="vk-card rounded-2xl p-6">
-          <div className="flex items-center justify-between gap-4 border-b border-[#EEF3F0] pb-3.5">
-            <h2 className="font-display text-base font-bold text-[#172033]">
+        <Card>
+          <div className="flex items-center justify-between gap-4 border-b border-border-primary pb-4">
+            <h3 className="font-display text-base font-bold text-ink-primary">
               {t.dashboard.recentTransactions}
-            </h2>
-            <button
-              type="button"
+            </h3>
+            <Button
+              variant="ghost"
+              size="small"
               onClick={() => onNavigate('transactions')}
-              className="text-xs font-semibold text-[#087F5B] hover:underline whitespace-nowrap"
             >
               {t.dashboard.viewAll}
-            </button>
+            </Button>
           </div>
 
           {data.recent_transactions.length === 0 ? (
-            <div className="mt-4">
+            <div className="mt-6">
               <EmptyState
                 icon={Receipt}
                 title={t.dashboard.noTransactionsYet}
@@ -469,17 +542,17 @@ export function DashboardPage({
               />
             </div>
           ) : (
-            <ul className="divide-y divide-[#EEF3F0]">
+            <ul className="divide-y divide-border-primary mt-6">
               {data.recent_transactions.map((tx) => {
                 const isSale = tx.transaction_type === 'sale';
                 return (
-                  <li key={tx.id} className="flex items-center justify-between gap-4 py-3.5">
+                  <li key={tx.id} className="flex items-center justify-between gap-4 py-4">
                     <div className="flex min-w-0 items-center gap-3">
                       <div
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
                           isSale
-                            ? 'bg-[#D1FAE5]/70 text-[#087F5B]'
-                            : 'bg-[#FEE2E2]/70 text-[#E05252]'
+                            ? 'bg-brand-50 text-brand-dark'
+                            : 'bg-semantic-danger/10 text-semantic-danger'
                         }`}
                       >
                         {isSale ? (
@@ -489,19 +562,25 @@ export function DashboardPage({
                         )}
                       </div>
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-[#172033]">
+                        <p className="truncate text-sm font-semibold text-ink-primary">
                           {tx.description}
                         </p>
-                        <p className="mt-0.5 truncate text-xs text-[#64748B]">
-                          <span className={isSale ? 'font-semibold text-[#059669]' : 'font-semibold text-[#E05252]'}>
+                        <p className="mt-0.5 truncate text-xs text-ink-muted">
+                          <span
+                            className={`font-semibold ${
+                              isSale
+                                ? 'text-semantic-success'
+                                : 'text-semantic-danger'
+                            }`}
+                          >
                             {isSale ? t.dashboard.salesLabel : t.dashboard.expensesLabel}
                           </span>
                           <span aria-hidden="true"> · </span>
-                          <span>{tx.category}</span>
+                          <span className="text-ink-muted">{tx.category}</span>
                           <span aria-hidden="true"> · </span>
-                          <span>{tx.payment_method}</span>
+                          <span className="text-ink-muted">{tx.payment_method}</span>
                           <span aria-hidden="true"> · </span>
-                          <span className="tabular-nums">
+                          <span className="tabular-nums text-ink-tertiary">
                             {formatDisplayDate(tx.transaction_date, langMeta.locale)}
                           </span>
                         </p>
@@ -509,7 +588,7 @@ export function DashboardPage({
                     </div>
                     <span
                       className={`shrink-0 font-mono text-sm font-bold tabular-nums ${
-                        isSale ? 'text-[#059669]' : 'text-[#E05252]'
+                        isSale ? 'text-semantic-success' : 'text-semantic-danger'
                       }`}
                     >
                       {isSale ? '+' : '-'}
@@ -520,24 +599,24 @@ export function DashboardPage({
               })}
             </ul>
           )}
-        </section>
+        </Card>
 
-        <section className="vk-card rounded-2xl p-6">
-          <div className="flex items-center justify-between gap-4 border-b border-[#EEF3F0] pb-3.5">
-            <h2 className="font-display text-base font-bold text-[#172033]">
+        <Card>
+          <div className="flex items-center justify-between gap-4 border-b border-border-primary pb-4">
+            <h3 className="font-display text-base font-bold text-ink-primary">
               {t.dashboard.budgetOverview}
-            </h2>
-            <button
-              type="button"
+            </h3>
+            <Button
+              variant="ghost"
+              size="small"
               onClick={() => onNavigate('budget')}
-              className="text-xs font-semibold text-[#087F5B] hover:underline whitespace-nowrap"
             >
               {t.dashboard.manageBudgets}
-            </button>
+            </Button>
           </div>
 
           {data.budgets.length === 0 ? (
-            <div className="mt-4">
+            <div className="mt-6">
               <EmptyState
                 icon={Wallet}
                 title={t.dashboard.noBudgetsYet}
@@ -547,7 +626,7 @@ export function DashboardPage({
               />
             </div>
           ) : (
-            <div className="mt-4 space-y-3">
+            <div className="mt-5 space-y-3">
               {data.budgets.slice(0, 3).map((b) => (
                 <BudgetCard
                   key={b.id}
@@ -558,9 +637,10 @@ export function DashboardPage({
               ))}
             </div>
           )}
-        </section>
+        </Card>
       </div>
 
+      {/* Voice Delete Confirm Dialog */}
       <ConfirmDialog
         open={Boolean(voiceDeleteTarget)}
         title={t.review.voiceDeleteTitle}
@@ -568,8 +648,10 @@ export function DashboardPage({
         details={
           voiceDeleteTarget ? (
             <div className="space-y-1">
-              <p className="font-semibold text-[#172033]">{voiceDeleteTarget.description}</p>
-              <p className="font-mono text-xs text-[#64748B]">
+              <p className="font-semibold text-ink-primary">
+                {voiceDeleteTarget.description}
+              </p>
+              <p className="font-mono text-xs text-ink-muted tabular-nums">
                 {voiceDeleteTarget.transaction_type.toUpperCase()} · {formatINR(voiceDeleteTarget.amount)} ·{' '}
                 {voiceDeleteTarget.transaction_date}
               </p>
