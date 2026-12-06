@@ -39,6 +39,23 @@ def create_app() -> FastAPI:
     application.include_router(dashboard.router)
     application.include_router(voice.router)
 
+    if settings.is_twilio_configured:
+        from tac import TAC, TACConfig
+        from tac.channels.voice import VoiceChannel
+        from tac.server import TACFastAPIServer
+
+        tac_config = TACConfig(
+            account_sid=settings.twilio_account_sid,
+            auth_token=settings.twilio_auth_token,
+            api_key=settings.twilio_api_key,
+            api_secret=settings.twilio_api_secret,
+            phone_number=settings.twilio_phone_number,
+            voice_public_domain=settings.twilio_voice_public_domain,
+        )
+        tac = TAC(config=tac_config)
+        voice_channel = VoiceChannel(tac)
+        TACFastAPIServer(tac=tac, voice_channel=voice_channel, app=application)
+
     return application
 
 

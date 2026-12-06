@@ -1,15 +1,24 @@
 """Centralized backend configuration module for VoiceKirana."""
 
 import os
+import re
 import secrets
 from functools import lru_cache
 from typing import List, Optional
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
 
 _RUNTIME_FALLBACK_SECRET = secrets.token_urlsafe(48)
+
+_TWILIO_ACCOUNT_SID_RE = re.compile(r"^AC[0-9a-fA-F]{32}$")
+_TWILIO_API_KEY_RE = re.compile(r"^SK[0-9a-fA-F]{32}$")
+_TWILIO_PHONE_E164_RE = re.compile(r"^\+[1-9]\d{1,14}$")
+_TWILIO_DOMAIN_RE = re.compile(
+    r"^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
+    r"(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$"
+)
 
 
 class Settings(BaseSettings):
@@ -49,6 +58,90 @@ class Settings(BaseSettings):
     gnani_api_url: str = "https://api.vachana.ai/stt/v3"
     gnani_model: str = "prisma-v3.0"
     gnani_timeout_seconds: float = 30.0
+
+    # Twilio Agent Connect configuration (optional integration)
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_api_key: str = ""
+    twilio_api_secret: str = ""
+    twilio_phone_number: Optional[str] = None
+    twilio_voice_public_domain: Optional[str] = None
+
+    @field_validator("twilio_account_sid", mode="before")
+    @classmethod
+    def _validate_twilio_account_sid(cls, v: object) -> str:
+        if v is None:
+            return ""
+        v = str(v).strip()
+        if not v:
+            return v
+        if not _TWILIO_ACCOUNT_SID_RE.match(v):
+            raise ValueError(
+                "twilio_account_sid must be a Twilio Account SID "
+                "(`AC` followed by 32 hexadecimal characters)"
+            )
+        return v
+
+    @field_validator("twilio_api_key", mode="before")
+    @classmethod
+    def _validate_twilio_api_key(cls, v: object) -> str:
+        if v is None:
+            return ""
+        v = str(v).strip()
+        if not v:
+            return v
+        if not _TWILIO_API_KEY_RE.match(v):
+            raise ValueError(
+                "twilio_api_key must be a Twilio API Key SID "
+                "(`SK` followed by 32 hexadecimal characters)"
+            )
+        return v
+
+    @field_validator("twilio_phone_number", mode="before")
+    @classmethod
+    def _validate_twilio_phone_number(cls, v: object) -> Optional[str]:
+        if v is None:
+            return None
+        v = str(v).strip()
+        if not v:
+            return None
+        if not _TWILIO_PHONE_E164_RE.match(v):
+            raise ValueError(
+                "twilio_phone_number must be in E.164 format (e.g., +12345678901)"
+            )
+        return v
+
+    @field_validator("twilio_voice_public_domain", mode="before")
+    @classmethod
+    def _validate_twilio_voice_public_domain(cls, v: object) -> Optional[str]:
+        if v is None:
+            return None
+        v = str(v).strip()
+        if not v:
+            return None
+        lower = v.lower()
+        for insecure in ("http://", "ws://", "wss://"):
+            if lower.startswith(insecure):
+                raise ValueError(
+                    "twilio_voice_public_domain must be a bare hostname or an "
+                    "explicitly secure https:// URL; insecure schemes are rejected"
+                )
+        if lower.startswith("https://"):
+            v = v[len("https://"):]
+        if "/" in v or "?" in v or "#" in v or "@" in v or ":" in v:
+            raise ValueError(
+                "twilio_voice_public_domain must be a bare hostname without "
+                "scheme, credentials, path, query, fragment, or port"
+            )
+        v = v.rstrip("/")
+        if not v:
+            return None
+        if not _TWILIO_DOMAIN_RE.match(v):
+            raise ValueError(
+                "twilio_voice_public_domain must be a valid hostname "
+                "(e.g., example.ngrok.app)"
+            )
+        return v
 
     # Audio upload limits
     max_audio_size_bytes: int = 10 * 1024 * 1024  # 10 MB
@@ -105,6 +198,55 @@ class Settings(BaseSettings):
     def is_gnani_configured(self) -> bool:
         key = (self.gnani_api_key or "").strip()
         return bool(key and key != "MY_GNANI_API_KEY" and key != "YOUR_GNANI_API_KEY")
+
+    @property
+    def is_twilio_configured(self) -> bool:
+        """True only when all Twilio Agent Connect fields required for Voice are set.
+
+        Routes are registered onto the FastAPI app only when this is True, so the
+        application starts normally without any Twilio credentials.
+        """
+        required = {
+            "account_sid": self.twilio_account_sid,
+            "auth_token": self.twilio_auth_token,
+            "api_key": self.twilio_api_key,
+            "api_secret": self.twilio_api_secret,
+            "phone_number": self.twilio_phone_number,
+            "voice_public_domain": self.twilio_voice_public_domain,
+        }
+        return all(_is_configured_value(value) for value in required.values())
+
+
+def _is_configured_value(value: Optional[str]) -> bool:
+    """Return True when a settings value is a real credential, not empty or a placeholder."""
+    if value is None:
+        return False
+    trimmed = str(value).strip()
+    if not trimmed:
+        return False
+    lowered = trimmed.lower()
+    placeholder_prefixes = ("your_", "your-", "my_", "change_me", "replace_me", "placeholder")
+    if any(lowered.startswith(prefix) for prefix in placeholder_prefixes):
+        return False
+    placeholder_suffixes = ("_here", "_sid_here", "_token_here", "_key_here", "_secret_here")
+    if any(lowered.endswith(suffix) for suffix in placeholder_suffixes):
+        return False
+
+    core = trimmed
+    for prefix in ("AC", "SK"):
+        if core.upper().startswith(prefix):
+            core = core[len(prefix):]
+            break
+    if core and all(ch == "X" for ch in core):
+        return False
+
+    if _TWILIO_PHONE_E164_RE.match(trimmed):
+        if trimmed == "+15550000000":
+            return False
+        if re.match(r"^\+1[2-9]\d{2}55501\d{2}$", trimmed):
+            return False
+
+    return True
 
 
 @lru_cache
