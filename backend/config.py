@@ -1,5 +1,6 @@
 """Centralized backend configuration module for VoiceKirana."""
 
+import math
 import os
 import re
 import secrets
@@ -66,6 +67,11 @@ class Settings(BaseSettings):
     twilio_api_secret: str = ""
     twilio_phone_number: Optional[str] = None
     twilio_voice_public_domain: Optional[str] = None
+
+    # Groq LLM configuration (optional integration)
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-20b"
+    groq_timeout_seconds: float = 30.0
 
     @field_validator("twilio_account_sid", mode="before")
     @classmethod
@@ -143,6 +149,80 @@ class Settings(BaseSettings):
             )
         return v
 
+    @field_validator("groq_api_key", mode="before")
+    @classmethod
+    def _validate_groq_api_key(cls, v: object) -> str:
+        if v is None:
+            return ""
+        v = str(v).strip()
+        if not v:
+            return v
+        if not v.startswith("gsk_"):
+            raise ValueError(
+                "groq_api_key must be a Groq API key "
+                "(starts with 'gsk_')"
+            )
+        suffix = v[4:]
+        if not suffix:
+            raise ValueError(
+                "groq_api_key must have a non-empty key suffix "
+                "after the 'gsk_' prefix"
+            )
+        lowered = v.lower()
+        suffix_lowered = suffix.lower()
+        placeholder_prefixes = ("your_", "your-", "my_", "change_me", "replace_me", "placeholder")
+        placeholder_suffixes = ("_here", "_sid_here", "_token_here", "_key_here", "_secret_here")
+        if any(lowered.startswith(prefix) for prefix in placeholder_prefixes):
+            raise ValueError(
+                "groq_api_key must not be a placeholder value"
+            )
+        if any(suffix_lowered.startswith(prefix) for prefix in placeholder_prefixes):
+            raise ValueError(
+                "groq_api_key must not be a placeholder value"
+            )
+        if any(suffix_lowered.endswith(suffix) for suffix in placeholder_suffixes):
+            raise ValueError(
+                "groq_api_key must not be a placeholder value"
+            )
+        if all(ch == "x" for ch in suffix_lowered):
+            raise ValueError(
+                "groq_api_key must not be a placeholder value"
+            )
+        return v
+
+    @field_validator("groq_model", mode="before")
+    @classmethod
+    def _validate_groq_model(cls, v: object) -> str:
+        if v is None:
+            return "openai/gpt-oss-20b"
+        v = str(v).strip()
+        if not v:
+            raise ValueError(
+                "groq_model must not be empty"
+            )
+        return v
+
+    @field_validator("groq_timeout_seconds", mode="before")
+    @classmethod
+    def _validate_groq_timeout_seconds(cls, v: object) -> float:
+        if v is None:
+            return 30.0
+        try:
+            val = float(v)
+        except (TypeError, ValueError):
+            raise ValueError(
+                "groq_timeout_seconds must be a positive number"
+            )
+        if math.isnan(val) or math.isinf(val):
+            raise ValueError(
+                "groq_timeout_seconds must be a finite positive number"
+            )
+        if val <= 0:
+            raise ValueError(
+                "groq_timeout_seconds must be greater than zero"
+            )
+        return val
+
     # Audio upload limits
     max_audio_size_bytes: int = 10 * 1024 * 1024  # 10 MB
     max_audio_duration_seconds: float = 30.0  # Gnani REST STT limit is 30s
@@ -215,6 +295,16 @@ class Settings(BaseSettings):
             "voice_public_domain": self.twilio_voice_public_domain,
         }
         return all(_is_configured_value(value) for value in required.values())
+
+    @property
+    def is_groq_configured(self) -> bool:
+        """True only when a real Groq API key is configured.
+
+        The Groq service degrades gracefully when this is False, so the
+        application starts normally without any Groq credentials.
+        """
+        key = (self.groq_api_key or "").strip()
+        return bool(key and _is_configured_value(key) and key.startswith("gsk_"))
 
 
 def _is_configured_value(value: Optional[str]) -> bool:

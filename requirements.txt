@@ -12,3 +12,4 @@ psycopg[binary]>=3.1.18
 pytest>=8.2.0
 pytest-asyncio>=0.23.6
 twilio-agent-connect==2.7.0
+groq>=0.37.1

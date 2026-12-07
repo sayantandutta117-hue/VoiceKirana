@@ -6,8 +6,10 @@ Covers:
 - Application startup with mocked Agent Connect integration.
 - Existing application routes and database initialization remaining intact.
 - No duplicate route registration (no live Twilio credentials, no network calls).
+- Groq on_message_ready callback behavior.
 """
 
+import asyncio
 from unittest.mock import patch
 
 import pytest
@@ -242,6 +244,388 @@ def test_app_startup_with_mocked_agent_connect(monkeypatch):
     assert mock_server.call_args.kwargs["tac"] is mock_tac.return_value
     assert mock_server.call_args.kwargs["voice_channel"] is mock_voice_channel.return_value
     assert mock_server.call_args.kwargs["app"] is app
+
+
+def test_callbacks_registered_when_twilio_configured(monkeypatch):
+    """All five lifecycle callbacks are registered onto TAC/VoiceChannel."""
+    _clear_settings_cache()
+    monkeypatch.setattr("backend.main.get_settings", lambda: _full_twilio_settings())
+
+    with (
+        patch("tac.TAC") as mock_tac,
+        patch("tac.channels.voice.VoiceChannel") as mock_voice_channel,
+        patch("tac.server.TACFastAPIServer"),
+    ):
+        create_app()
+
+    # TAC-level callbacks registered on the TAC instance
+    mock_tac.return_value.on_message_ready.assert_called_once()
+    mock_tac.return_value.on_interrupt.assert_called_once()
+    mock_tac.return_value.on_conversation_ended.assert_called_once()
+    mock_tac.return_value.on_error.assert_called_once()
+
+    # Voice-channel callback registered on the VoiceChannel instance
+    mock_voice_channel.return_value.on_call_ended.assert_called_once()
+
+
+def test_message_callback_returns_groq_response(monkeypatch):
+    """The on_message_ready callback returns the Groq assistant response."""
+    _clear_settings_cache()
+    monkeypatch.setattr("backend.main.get_settings", lambda: _full_twilio_settings())
+
+    captured: dict = {}
+
+    def capture_callback(callback):
+        captured["on_message_ready"] = callback
+
+    with (
+        patch("tac.TAC") as mock_tac,
+        patch("tac.channels.voice.VoiceChannel") as mock_voice_channel,
+        patch("tac.server.TACFastAPIServer"),
+        patch(
+            "backend.main.GroqService",
+        ) as mock_groq_service,
+    ):
+        mock_tac.return_value.on_message_ready.side_effect = capture_callback
+        # Configure the mocked GroqService instance.
+        mock_groq_instance = mock_groq_service.return_value
+        mock_groq_instance.is_configured = True
+        mock_groq_instance.chat.return_value = type(
+            "GroqResponse", (), {"content": "Hello! How can I help your shop today?"}
+        )()
+        create_app()
+
+    assert "on_message_ready" in captured
+    callback = captured["on_message_ready"]
+    response = asyncio.run(callback("I want to record a sale", None, None))
+    assert response == "Hello! How can I help your shop today?"
+
+
+def test_message_callback_passes_utterance_to_groq(monkeypatch):
+    """The callback sends the caller's utterance to Groq as a user message."""
+    _clear_settings_cache()
+    monkeypatch.setattr("backend.main.get_settings", lambda: _full_twilio_settings())
+
+    captured_callback: dict = {}
+    captured_chat: dict = {}
+
+    def capture_callback(callback):
+        captured_callback["on_message_ready"] = callback
+
+    with (
+        patch("tac.TAC") as mock_tac,
+        patch("tac.channels.voice.VoiceChannel") as mock_voice_channel,
+        patch("tac.server.TACFastAPIServer"),
+        patch(
+            "backend.main.GroqService",
+        ) as mock_groq_service,
+    ):
+        mock_tac.return_value.on_message_ready.side_effect = capture_callback
+        mock_groq_instance = mock_groq_service.return_value
+        mock_groq_instance.is_configured = True
+
+        def capture_chat(messages=None, **kwargs):
+            captured_chat["messages"] = messages
+            captured_chat["kwargs"] = kwargs
+            return type(
+                "GroqResponse", (), {"content": "OK"}
+            )()
+
+        mock_groq_instance.chat.side_effect = capture_chat
+        create_app()
+
+    callback = captured_callback["on_message_ready"]
+    asyncio.run(callback("Record a sale of 500 rupees", None, None))
+
+    assert "messages" in captured_chat
+    messages = captured_chat["messages"]
+    assert isinstance(messages, list)
+    assert len(messages) >= 2
+    # First message is system instruction.
+    assert messages[0]["role"] == "system"
+    assert "VoiceKirana" in messages[0]["content"]
+    # Last message is the caller's utterance.
+    assert messages[-1]["role"] == "user"
+    assert messages[-1]["content"] == "Record a sale of 500 rupees"
+
+
+def test_message_callback_async_integration(monkeypatch):
+    """The callback is a coroutine function (async integration)."""
+    _clear_settings_cache()
+    monkeypatch.setattr("backend.main.get_settings", lambda: _full_twilio_settings())
+
+    captured: dict = {}
+
+    def capture_callback(callback):
+        captured["on_message_ready"] = callback
+
+    with (
+        patch("tac.TAC") as mock_tac,
+        patch("tac.channels.voice.VoiceChannel") as mock_voice_channel,
+        patch("tac.server.TACFastAPIServer"),
+        patch(
+            "backend.main.GroqService",
+        ) as mock_groq_service,
+    ):
+        mock_tac.return_value.on_message_ready.side_effect = capture_callback
+        mock_groq_instance = mock_groq_service.return_value
+        mock_groq_instance.is_configured = True
+        mock_groq_instance.chat.return_value = type(
+            "GroqResponse", (), {"content": "Hello!"}
+        )()
+        create_app()
+
+    callback = captured["on_message_ready"]
+    assert asyncio.iscoroutinefunction(callback)
+    response = asyncio.run(callback("hi", None, None))
+    assert response == "Hello!"
+
+
+def test_message_callback_unconfigured_groq_returns_fallback(monkeypatch):
+    """When Groq is not configured, the callback returns the fallback response."""
+    _clear_settings_cache()
+    monkeypatch.setattr("backend.main.get_settings", lambda: _full_twilio_settings())
+
+    captured: dict = {}
+
+    def capture_callback(callback):
+        captured["on_message_ready"] = callback
+
+    with (
+        patch("tac.TAC") as mock_tac,
+        patch("tac.channels.voice.VoiceChannel") as mock_voice_channel,
+        patch("tac.server.TACFastAPIServer"),
+        patch(
+            "backend.main.GroqService",
+        ) as mock_groq_service,
+    ):
+        mock_tac.return_value.on_message_ready.side_effect = capture_callback
+        mock_groq_instance = mock_groq_service.return_value
+        mock_groq_instance.is_configured = False
+        create_app()
+
+    callback = captured["on_message_ready"]
+    response = asyncio.run(callback("hello", None, None))
+    assert response == (
+        "I'm sorry, I'm having trouble understanding you right now. "
+        "Please try again in a moment."
+    )
+
+
+def test_message_callback_groq_service_error_returns_fallback(monkeypatch):
+    """When GroqService raises, the callback returns the fallback without crashing."""
+    _clear_settings_cache()
+    monkeypatch.setattr("backend.main.get_settings", lambda: _full_twilio_settings())
+
+    from backend.services.groq_service import GroqServiceError
+
+    captured: dict = {}
+
+    def capture_callback(callback):
+        captured["on_message_ready"] = callback
+
+    with (
+        patch("tac.TAC") as mock_tac,
+        patch("tac.channels.voice.VoiceChannel") as mock_voice_channel,
+        patch("tac.server.TACFastAPIServer"),
+        patch(
+            "backend.main.GroqService",
+        ) as mock_groq_service,
+    ):
+        mock_tac.return_value.on_message_ready.side_effect = capture_callback
+        mock_groq_instance = mock_groq_service.return_value
+        mock_groq_instance.is_configured = True
+        mock_groq_instance.chat.side_effect = GroqServiceError("API failure")
+        create_app()
+
+    callback = captured["on_message_ready"]
+    response = asyncio.run(callback("hello", None, None))
+    assert response == (
+        "I'm sorry, I'm having trouble understanding you right now. "
+        "Please try again in a moment."
+    )
+
+
+def test_message_callback_empty_groq_content_returns_fallback(monkeypatch):
+    """When Groq returns empty content, the callback returns the fallback response."""
+    _clear_settings_cache()
+    monkeypatch.setattr("backend.main.get_settings", lambda: _full_twilio_settings())
+
+    captured: dict = {}
+
+    def capture_callback(callback):
+        captured["on_message_ready"] = callback
+
+    with (
+        patch("tac.TAC") as mock_tac,
+        patch("tac.channels.voice.VoiceChannel") as mock_voice_channel,
+        patch("tac.server.TACFastAPIServer"),
+        patch(
+            "backend.main.GroqService",
+        ) as mock_groq_service,
+    ):
+        mock_tac.return_value.on_message_ready.side_effect = capture_callback
+        mock_groq_instance = mock_groq_service.return_value
+        mock_groq_instance.is_configured = True
+        mock_groq_instance.chat.return_value = type(
+            "GroqResponse", (), {"content": ""}
+        )()
+        create_app()
+
+    callback = captured["on_message_ready"]
+    response = asyncio.run(callback("hello", None, None))
+    assert response == (
+        "I'm sorry, I'm having trouble understanding you right now. "
+        "Please try again in a moment."
+    )
+
+
+def test_interrupt_callback_is_safe(monkeypatch):
+    """Interrupt callback accepts (context, interrupt_data) without raising."""
+    _clear_settings_cache()
+    monkeypatch.setattr("backend.main.get_settings", lambda: _full_twilio_settings())
+
+    captured: dict = {}
+
+    def capture_callback(callback):
+        captured["on_interrupt"] = callback
+
+    with (
+        patch("tac.TAC") as mock_tac,
+        patch("tac.channels.voice.VoiceChannel") as mock_voice_channel,
+        patch("tac.server.TACFastAPIServer"),
+    ):
+        mock_tac.return_value.on_interrupt.side_effect = capture_callback
+        create_app()
+
+    callback = captured["on_interrupt"]
+    # Should not raise with typical ConversationRelay interrupt payload
+    callback(None, None)
+    callback(object(), None)
+    callback(None, object())
+
+
+def test_conversation_ended_callback_is_safe(monkeypatch):
+    """Conversation-ended callback accepts context without raising."""
+    _clear_settings_cache()
+    monkeypatch.setattr("backend.main.get_settings", lambda: _full_twilio_settings())
+
+    captured: dict = {}
+
+    def capture_callback(callback):
+        captured["on_conversation_ended"] = callback
+
+    with (
+        patch("tac.TAC") as mock_tac,
+        patch("tac.channels.voice.VoiceChannel") as mock_voice_channel,
+        patch("tac.server.TACFastAPIServer"),
+    ):
+        mock_tac.return_value.on_conversation_ended.side_effect = capture_callback
+        create_app()
+
+    callback = captured["on_conversation_ended"]
+    callback(None)
+    callback(object())
+
+
+def test_call_ended_callback_is_safe(monkeypatch):
+    """Voice-channel on_call_ended callback accepts session without raising."""
+    _clear_settings_cache()
+    monkeypatch.setattr("backend.main.get_settings", lambda: _full_twilio_settings())
+
+    captured: dict = {}
+
+    def capture_callback(callback):
+        captured["on_call_ended"] = callback
+
+    with (
+        patch("tac.TAC"),
+        patch("tac.channels.voice.VoiceChannel") as mock_voice_channel,
+        patch("tac.server.TACFastAPIServer"),
+    ):
+        mock_voice_channel.return_value.on_call_ended.side_effect = capture_callback
+        create_app()
+
+    callback = captured["on_call_ended"]
+    callback(None)
+    callback(object())
+
+
+def test_error_callback_is_safe(monkeypatch):
+    """Error callback accepts (error, context) without raising."""
+    _clear_settings_cache()
+    monkeypatch.setattr("backend.main.get_settings", lambda: _full_twilio_settings())
+
+    captured: dict = {}
+
+    def capture_callback(callback):
+        captured["on_error"] = callback
+
+    with (
+        patch("tac.TAC") as mock_tac,
+        patch("tac.channels.voice.VoiceChannel") as mock_voice_channel,
+        patch("tac.server.TACFastAPIServer"),
+    ):
+        mock_tac.return_value.on_error.side_effect = capture_callback
+        create_app()
+
+    callback = captured["on_error"]
+    callback(ValueError("boom"), {"conversation_id": "abc", "channel": "voice"})
+    callback(RuntimeError("x"), {})
+
+
+def test_callback_error_does_not_break_app(monkeypatch, test_db_engine):
+    """Callbacks are stored (not invoked) during create_app, so a buggy callback
+    cannot crash app startup or existing routes."""
+    _clear_settings_cache()
+    monkeypatch.setattr("backend.main.get_settings", lambda: _full_twilio_settings())
+
+    from sqlalchemy.orm import sessionmaker
+
+    TestingSessionLocal = sessionmaker(bind=test_db_engine, autocommit=False, autoflush=False)
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    captured: dict = {}
+
+    def capture(callback):
+        captured[callback.__name__] = callback
+
+    with (
+        patch("tac.TAC") as mock_tac,
+        patch("tac.channels.voice.VoiceChannel") as mock_voice_channel,
+        patch("tac.server.TACFastAPIServer"),
+    ):
+        mock_tac.return_value.on_message_ready.side_effect = capture
+        mock_tac.return_value.on_interrupt.side_effect = capture
+        mock_tac.return_value.on_conversation_ended.side_effect = capture
+        mock_tac.return_value.on_error.side_effect = capture
+        mock_voice_channel.return_value.on_call_ended.side_effect = capture
+        app = create_app()
+
+    # All five callbacks were captured during registration.
+    assert "_on_message_ready" in captured
+    assert "_on_interrupt" in captured
+    assert "_on_conversation_ended" in captured
+    assert "_on_error" in captured
+    assert "_on_call_ended" in captured
+
+    # App is still up and routes still work.
+    app.dependency_overrides[get_db] = override_get_db
+
+    with TestClient(app) as client:
+        res = client.get("/api/health")
+        assert res.status_code == 200
+        assert res.json()["status"] == "ok"
+        assert res.json()["database"]["connected"] is True
+
+        assert client.get("/api/auth/register").status_code == 405
+        assert client.get("/api/voice/transcribe").status_code == 405
 
 
 def test_existing_routes_and_database_init_remain_intact(monkeypatch, test_db_engine):
